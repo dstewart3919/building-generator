@@ -1,0 +1,11 @@
+// Makes the ready-made textures. In the running app's console (open it with ?gpu=off):  const { make } = await import('./tools/starters.js');
+// await make([...__buildings.slots.values()].map((e) => e.spec))  gives { keys, bytes }: bytes go to starters/<type>.bin, keys to js/starters.gen.js.
+// Run again whenever the painting code or a default setting changes, with the default settings loaded.
+import { rawPaint, starterKey } from '../js/textures.js';
+const enc = async (w, h, f, q) => { const c = new OffscreenCanvas(w, h), g = c.getContext('2d'), im = g.createImageData(w, h); for (let i = 0; i < w * h; i++) { const [r, y, b] = f(i); im.data[i * 4] = r; im.data[i * 4 + 1] = y; im.data[i * 4 + 2] = b; im.data[i * 4 + 3] = 255; } g.putImageData(im, 0, 0); return new Uint8Array(await (await c.convertToBlob({ type: 'image/webp', quality: q })).arrayBuffer()); };
+export async function make(specs) {
+  const list = [], bufs = [], seen = new Set(); let at = 0; const put = (b) => { const o = [at, b.length]; bufs.push(b); at += b.length; return o; };
+  for (const s of specs) { const k = await starterKey(s); if (seen.has(k) || s.def === 'glow') continue; seen.add(k); const r = await rawPaint(s, 512); let lo = 1e9, hi = -1e9; for (const v of r.h) { if (v < lo) lo = v; if (v > hi) hi = v; } const st = Math.max(.00012, (hi - lo) / 65000), H = Uint16Array.from(r.h, (v) => Math.round((v - lo) / st));
+    list.push({ k, w: r.Nx, h: r.Ny, lo, st, a: put(await enc(r.Nx, r.Ny, (i) => [r.alb[i * 4], r.alb[i * 4 + 1], r.alb[i * 4 + 2]], .92)), b: put(await enc(r.Nx, r.Ny, (i) => { const v = r.mat[i * 4 + 1]; return [v, v, v]; }, .85)), c: put(await enc(r.Nx, r.Ny, (i) => [H[i] >> 8, H[i] & 255, r.mat[i * 4 + 2]], 1)), d: put(await enc(r.Nx, r.Ny, (i) => [r.mat[i * 4 + 3], r.alb[i * 4 + 3], 0], 1)) }); }
+  const T = new TextEncoder(); let head = JSON.stringify(list); while (T.encode(head).length % 4) head += ' '; const hb = T.encode(head), out = new Uint8Array(4 + hb.length + at); new Uint32Array(out.buffer, 0, 1)[0] = hb.length; out.set(hb, 4); let o = 4 + hb.length; for (const b of bufs) { out.set(b, o); o += b.length; } let s = ''; for (let i = 0; i < out.length; i += 32768) s += String.fromCharCode(...out.subarray(i, i + 32768)); return { keys: [...seen], bytes: btoa(s), sizes: list.map((l) => [l.a[1], l.b[1], l.c[1], l.d[1]]) };
+}

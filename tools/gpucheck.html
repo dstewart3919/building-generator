@@ -1,0 +1,12 @@
+<script type="module">
+import { MODES, buildAsset, defaults } from '../js/core/modes.js';
+const cpu=new Worker('../js/texworker.js'),gpu=new Worker('../js/gpuworker.js',{type:'module'}),W=new Map();let id=0;cpu.onmessage=gpu.onmessage=e=>{W.get(e.data.id)(e.data);W.delete(e.data.id)};gpu.onerror=e=>console.error('gpu',e.message);
+const ask=(w,m)=>new Promise(r=>{m.id=++id;W.set(id,r);w.postMessage(m)});const meta=(await ask(cpu,{type:'meta'})).presets;
+const lib=(id)=>{const p=meta.find(q=>q.id===id),o={};for(const a of p.p||[])o[a[0]]=a[5];for(const a of p.sel||[])o[a[0]]=a[2][0][0];return o};
+window.jobs=()=>{const J=new Map();for(const m of MODES){const a=buildAsset(m,defaults(m),1,0);for(const s of Object.values(a.mats))J.set(m.id+'/'+s.label,s)}for(const p of meta)if(p.id!=='image')J.set('lib/'+p.id,{def:p.id,lib:true,P:null,tile:[3,3],depth:.05,seed:3});window.J=J;return [...J.keys()]};
+window.cmp=async(k,win,N,keep)=>{const s=J.get(k),m={def:s.def,P:s.lib?{...lib(s.def),...(s.P||{})}:s.P,seed:s.seed||1,Nx:N,Ny:N,W:s.tile[0],H:s.tile[1],depth:s.depth||.03,cut:!!s.cut,win,micro:1};
+ const g=await ask(gpu,{type:'gpu',m,wait:60000});if(g.no)return{no:g.no};const t=performance.now(),c=await ask(cpu,{type:'gen',...m,y0:0,y1:N}),tc=performance.now()-t;
+ let d=0,big=0,hd=0,mx=0,lo=1e9,hi=-1e9;const n=N*N;for(let i=0;i<n;i++){let q=0;for(let z=0;z<4;z++){q=Math.max(q,Math.abs(c.alb[i*4+z]-g.alb[i*4+z]),Math.abs(c.mat[i*4+z]-g.mat[i*4+z]))}d+=q;if(q>12)big++;const e=Math.abs(c.h[i]-g.h[i]);hd+=e;if(!(e<=mx))mx=e;if(c.h[i]<lo)lo=c.h[i];if(c.h[i]>hi)hi=c.h[i]}
+ if(keep){const v=document.createElement('canvas');v.width=N*2;v.height=N;const x=v.getContext('2d');[c,g].forEach((r,k)=>{const im=new ImageData(N,N);for(let i=0;i<n;i++){for(let z=0;z<3;z++)im.data[i*4+z]=r.alb[i*4+z];im.data[i*4+3]=255}x.putImageData(im,k*N,0)});window.pic=v.toDataURL('image/png')}
+ return{mean:+(d/n).toFixed(3),off:+(100*big/n).toFixed(2),hm:+(1000*hd/n).toFixed(4),hmax:+(1000*mx).toFixed(2),range:+(1000*(hi-lo)).toFixed(1),cpu:Math.round(tc*1e6/n),gpu:Math.round(g.ms*1e6/n),built:Math.round(g.built)}};window.ok=1;
+</script>
